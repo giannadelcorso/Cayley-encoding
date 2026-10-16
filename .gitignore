@@ -1,3 +1,4 @@
 *.mat
 results_*.txt
 .DS_Store
+results.txt
