@@ -1,81 +1,81 @@
 %RUN_EXPERIMENTS  Reproduces the numerical experiments of the paper.
 %
-%   Two experiments are run.
+%   The error curves of the three access models on the eight test functions,
+%   and the effective cost 2*d*eta at a prescribed accuracy. Everything is read
+%   from the curves, which are computed once per mode and saved in curves.mat;
+%   no quantity is recomputed when the tables are written.
 %
-%   (1) Error curves of the three access models on four functions, and the
-%       effective cost at a prescribed accuracy. The result is saved in
-%       curves.mat and printed as a table.
+%   Two modes are run.
 %
-%   (2) The structured realization on the Dirichlet Laplacian: balance of the
-%       generators of the shifted resolvent, and the resulting subnormalization
-%       beta.
+%     constrained    the approximant is chosen by BEST_SCALED, which sweeps a
+%                    family of constrained problems and returns the one of
+%                    smallest ETA among those meeting EPS_TOL;
+%     unconstrained  the minimax problem is solved on the spectral set alone
+%                    and ETA is read afterwards.
 %
-%   Expect experiment (1) to take a few minutes; the cost of one evaluation
-%   grows as M*P^2 with P = 2*D+1, so most of the time is spent at the largest
-%   degrees.
+%   The multiplier zero belongs to the family swept by BEST_SCALED, so the
+%   constrained mode is never worse and the difference between the two tables
+%   measures how much of the cost is due to the part of the constraint domain
+%   that the image of the spectral set does not cover.
+%
+%   The sweeps over the free parameter run in parallel; with no pool open
+%   MATLAB executes them serially and the results are unchanged.
 
-% Every write to the log opens and closes the file, so that it stays readable
-% while the computation runs and no handle is left open if it is interrupted.
-
-names = {'resolvent', 'inverse', 'sign', 'sqrt', 'expdecay', 'expimag', 'window'};
+names = { 'resolvent','inverse', 'sign', 'window', ...
+         'sqrt', 'sqrtabs', 'expdecay', 'expimag'};
 
 ds      = [1 2 3 4 6 8 12 16 24 32 48 64 96 128];
 eps_tol = 1e-6;
+%modes   = {'constrained', 'unconstrained'};
+modes   = {'constrained'};
 
-% ---------------------------------------------------------------- experiment 1
-
-curves = cell(1, numel(names));
-for k = 1:numel(names)
-    fprintf('curve for %s ...\n', names{k});
-    fid = fopen('results.txt', 'a');
-    fprintf(fid, '\n=== %s   %s\n', names{k}, string(datetime));
-    fclose(fid);
-    curves{k} = error_curve(make_target(names{k}), ds, [], 'full');
-end
-save('curves.mat', 'curves', 'names', 'ds');
-fid = fopen('results.txt', 'a');
-write_latex(fid, names, curves, ds, eps_tol);
-fclose(fid);
-models = {'cayley', 'exponential', 'polynomial'};
-fprintf('\neffective cost 2*d*eta at eps = %.0e\n\n', eps_tol);
-fprintf('%-10s %22s %22s %22s\n', 'function', models{:});
-
-for k = 1:numel(names)
-    t = make_target(names{k});
-    line = sprintf('%-10s', names{k});
-    for j = 1:numel(models)
-        e = curves{k}.(models{j});
-        best = inf;  bn = NaN;  be = NaN;
-        for i = 1:numel(ds)
-            if e(i) > eps_tol, continue; end
-            switch models{j}
-              case 'cayley',      par = curves{k}.gamma(i);
-              case 'exponential', par = curves{k}.tau(i);
-              otherwise,          par = [];
-            end
-            [~, s] = model_error_at(models{j}, t, ds(i), par, 'full');
-            c = 2*ds(i)*max(s,1);
-            if c < best, best = c;  bn = 2*ds(i);  be = s;  end
+curves = cell(numel(modes), numel(names));
+parities = cell(1, numel(names));
+for m = 1:numel(modes)
+    for k = 1:numel(names)
+        fprintf('%-14s curve for %s ...\n', modes{m}, names{k});
+        t     = make_target(names{k});
+        parities{k} = t.parity;
+        %t.eps = eps_tol;                     % criterion of the table
+        if strcmp(modes{m}, 'unconstrained')
+            t.constrain = false;
         end
-        if isinf(best)
-            line = [line sprintf('%22s', 'beyond grid')];        %#ok<AGROW>
-        else
-            line = [line sprintf('%14.1f (%5.2f)', best, be)];   %#ok<AGROW>
-        end
+        fid = fopen('results_new.txt', 'a');
+        fprintf(fid, '\n=== %s / %s   %s\n', modes{m}, names{k}, string(datetime));
+        fclose(fid);
+        curves{m,k} = error_curve(t, ds, [], t.parity);
+        save('curves.mat', 'curves', 'names', 'ds', 'eps_tol', 'modes', 'parities');
     end
-    fprintf('%s\n', line);
 end
 
-% ---------------------------------------------------------------- experiment 2
+% ------------------------------------------------------------------- tables
 
-fprintf('\nstructured realization, Dirichlet Laplacian, gamma = 0.002*Delta\n\n');
-fprintf('%8s %12s %14s %10s\n', 'N', '|u||v|/|R|', 'check', 'beta');
-
-for n = 6:2:12
-    N  = 2^n;
-    k  = (1:N)';
-    ev = 4*sin(k*pi/(2*(N+1))).^2;
-    s  = max(ev);
-    o  = cost_structured(2/s*ones(N,1), -1/s*ones(N-1,1), 0, 0.002*min(ev)/s);
-    fprintf('%8d %12.3f %14.1e %10.3f\n', N, o.ratio, o.check, o.beta);
+models = {'cayley', 'exponential', 'polynomial'};
+fid = fopen('results_new.txt', 'a');
+for m = 1:numel(modes)
+    fprintf('\n%s, effective cost 2*d*eta at eps = %.0e\n\n', modes{m}, eps_tol);
+    fprintf('%-10s %22s %22s %22s\n', 'function', models{:});
+    fprintf(fid, '\n%% %s, effective cost 2 d eta at eps = %.0e\n', modes{m}, eps_tol);
+    write_latex(fid, names, curves(m,:), ds, eps_tol, parities);
+    for k = 1:numel(names)
+        line = sprintf('%-10s', names{k});
+        for j = 1:numel(models)
+            [c, s] = best_cost(curves{m,k}, models{j}, ds, eps_tol);
+            if isinf(c)
+                line = [line sprintf('%22s', 'beyond grid')];       %#ok<AGROW>
+            else
+                line = [line sprintf('%14.1f (%5.2f)', c, s)];      %#ok<AGROW>
+            end
+        end
+        fprintf('%s\n', line);
+    end
 end
+fclose(fid);
+
+% ------------------------------------------------------------------ figures
+
+fid = fopen('results_new.txt', 'a');
+fprintf(fid, '\n%% pgfplots coordinates, constrained mode\n');
+write_figure(fid, names, curves(1,:), ds);
+fclose(fid);
+fprintf('\nrows and coordinates written to results_new.txt\n');

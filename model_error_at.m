@@ -19,6 +19,23 @@ function [err, sup, c] = model_error_at(model, t, d, par, parity)
 %   For the Cayley model the discretization is enriched, at each value of PAR,
 %   with nodes equispaced in the phase variable of that model, since a grid
 %   equispaced in LAM under-resolves the encoding near SIGMA.
+%
+%   The approximant is chosen by BEST_SCALED, which minimizes the cost rather
+%   than the error alone. Solving the minimax problem on the spectral set
+%   alone determines ERR but leaves SUP to whatever comes out, and where the
+%   image of the spectral set does not cover the domain of the constraint that
+%   value is not determined by the problem. The two fields
+%
+%     T.EPS        target accuracy; when present, the approximant of smallest
+%                  SUP among those meeting it is returned, which is the right
+%                  choice for a table quoting the count at a prescribed
+%                  accuracy. Without it the product ERR*MAX(SUP,1) is
+%                  minimized, matching the criterion BEST_ERROR applies to the
+%                  free parameter.
+%     T.CONSTRAIN  set to FALSE to restore the previous behaviour, that is the
+%                  unconstrained solve with SUP read off afterwards.
+%
+%   are read from the target, so no signature changes anywhere else.
 
 if nargin < 5 || isempty(parity), parity = 'even'; end
 
@@ -51,7 +68,28 @@ end
 
 f = t.fh(lam);
 B = model_basis(model, lam, d, par, t.alpha, t.sigma, parity);
-[err, ~, c] = lawson(B, f);
+
+% Basis on the domain where the implementability constraint acts, used inside
+% BEST_SCALED. The grid is proportional to the degree, since a trigonometric
+% polynomial of degree D is controlled in the maximum norm by O(D) of its
+% values, and is coarser than the one used below to report SUP: it enters
+% every weighted least squares solve of the sweep, whereas the fine grid is
+% evaluated once.
+if isfield(t, 'constrain') && ~t.constrain
+    [err, ~, c] = lawson(B, f);
+else
+    ngc = max(512, 8*(2*d+1));
+    if strcmpi(model, 'polynomial')
+        thc = pi*(0:ngc-1)'/(ngc-1);
+        Bc  = complex(cos(thc * parity_orders(d, parity)));
+    else
+        zc  = exp(2i*pi*(0:ngc-1)'/ngc);
+        Bc  = zc .^ (-d:d);
+    end
+    o = struct();
+    if isfield(t, 'eps'), o.eps = t.eps; end
+    [err, ~, c] = best_scaled(B, f, Bc, o);
+end
 
 % SUP is computed on the domain where the implementability constraint acts,
 % which is larger than the spectral set: the whole unit circle for the two
@@ -60,16 +98,22 @@ B = model_basis(model, lam, d, par, t.alpha, t.sigma, parity);
 % though the approximant is close to a function of modulus at most one on S.
 if nargout > 1
     if strcmpi(model, 'polynomial')
-        th = pi*(0:4095)'/4095;
-        switch lower(parity)
-          case 'full', kp = 0:2*d;
-          case 'even', kp = 0:2:2*d;
-          case 'odd',  kp = 1:2:2*d;
-        end
-        sup = max(abs(cos(th*kp)*c));
+        th  = pi*(0:4095)'/4095;
+        sup = max(abs(cos(th*parity_orders(d, parity))*c));
     else
         z   = exp(2i*pi*(0:4095)'/4096);
         sup = max(abs((z .^ (-d:d))*c));
     end
+end
+end
+
+function kp = parity_orders(d, parity)
+%PARITY_ORDERS  Orders of the Chebyshev polynomials selected by PARITY.
+switch lower(parity)
+  case 'full', kp = 0:2*d;
+  case 'even', kp = 0:2:2*d;
+  case 'odd',  kp = 1:2:2*d;
+  otherwise
+    error('model_error_at:parity', 'unknown parity %s', parity);
 end
 end

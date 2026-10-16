@@ -61,6 +61,7 @@ switch lower(name)
     t.intervals = [-1 1];
     t.sigma     = s0;
     t.delta     = g0;
+    t.parity    = 'full';
 
   case 'inverse'
     kappa = 20;
@@ -69,6 +70,8 @@ switch lower(name)
     t.intervals = [-1 -1/kappa; 1/kappa 1];
     t.sigma     = 0;
     t.delta     = 1/kappa;
+    t.parity    = 'odd';
+
 
   case 'sign'
     gap = 0.05;
@@ -77,6 +80,8 @@ switch lower(name)
     t.intervals = [-1 -gap; gap 1];
     t.sigma     = 0;
     t.delta     = gap;
+    t.parity    = 'odd';
+
 
   case 'sqrt'
     lo = 0.02;  hi = 1;
@@ -86,6 +91,8 @@ switch lower(name)
     t.intervals = [lo hi];
     t.sigma     = lo;
     t.delta     = lo;
+    t.parity    = 'full';
+
 
   case 'sqrtabs'
     gap = 0.02;
@@ -94,6 +101,7 @@ switch lower(name)
     t.intervals = [-1 -gap; gap 1];
     t.sigma     = 0;
     t.delta     = gap;
+    t.parity = 'even';
     case 'expdecay'
     % f(lam) = exp(-beta*lam) on [-1,1], normalized to unit maximum, which is
     % attained at lam = -1. The function varies by a factor e over an interval
@@ -104,6 +112,8 @@ switch lower(name)
     t.intervals = [-1 1];
     t.sigma     = -1;
     t.delta     = 1/beta;
+    t.parity    = 'full';
+
 
   case 'expimag'
     % f(lam) = exp(-i*tt*lam) on [-1,1], of modulus one everywhere. The
@@ -117,6 +127,8 @@ switch lower(name)
     t.intervals = [-1 1];
     t.sigma     = 0;
     t.delta     = 1/tt;
+    t.parity    = 'full';
+
 
   case 'window'
     % Spectral projector onto [tau-w, tau+w]: f is one inside and zero
@@ -132,17 +144,48 @@ switch lower(name)
     t.intervals = [-1, tau-w-g; tau-w+g, tau+w-g; tau+w+g, 1];
     t.sigma     = tau;
     t.delta     = g;  
+    t.parity    = 'full';
+
+   case 'lowpass'
+    % spectral projector onto lambda <= theta, spectral set [dlt,1]
+    theta = varargin{1};  g = varargin{2};  dlt = varargin{3};
+    t.fh        = @(x) complex(double(x <= theta));
+    t.intervals = [dlt, theta-g; theta+g, 1];
+    t.sigma     = theta;
+    t.delta     = g;
+    t.parity    = 'full'; 
+    case 'invpos'
+    % f = dlt/lambda on [dlt,1], the normalized inverse on a positive spectrum
+    dlt = 1e-3;
+    if numel(varargin) >= 1 && ~isempty(varargin{1}), dlt = varargin{1}; end
+    t.fh        = @(x) complex(dlt ./ x);
+    t.intervals = [dlt 1];
+    t.sigma     = 0;
+    t.delta     = dlt;
+    t.parity    = 'full';
+
+  case 'sqrtpos'
+    % f = sqrt(lambda) on [dlt,1]; the branch point at the origin is outside
+    % the spectral set but at distance dlt from it, so sigma = 0
+    dlt = 1e-3;
+    if numel(varargin) >= 1 && ~isempty(varargin{1}), dlt = varargin{1}; end
+    t.fh        = @(x) complex(sqrt(x));
+    t.intervals = [dlt 1];
+    t.sigma     = 0;
+    t.delta     = dlt;
+    t.parity    = 'full';
   otherwise
     error('make_target:name', 'unknown target %s', name);
 end
 
 t.name  = lower(name);
 t.alpha = 1;
-t.grid  = @(p) nodes(t.intervals, max(800, ceil(8*p)));
+t.grid  = @(p) nodes(t.intervals, max(800, 8*p));
 t.lam   = t.grid(257);
 
 t.gammas = unique([t.delta * logspace(-3, 1.6, 16), t.delta]);
 t.taus   = linspace(1.6, pi, 9);
+
 end
 
 

@@ -38,6 +38,9 @@ function out = cost_structured(diag_a, off_a, sigma, gamma, opts)
 %     normR      spectral norm of R
 %     check      relative error of the semiseparable reconstruction, a test
 %                that the generators were extracted correctly
+%     u, v       the generators themselves, returned so that the caller can
+%                compare them with the solutions of the homogeneous problem;
+%                they are defined only up to u -> s*u, v -> v/s
 %     smooth     degree of the Chebyshev polynomial in the normalized index
 %                that reproduces u to OPTS.SP_TOL, an indicator of whether the
 %                state preparation has polylogarithmic depth; Inf when no
@@ -77,6 +80,8 @@ W   = triu(u*v.');
 W   = W + W.' - diag(diag(W));
 out.check = max(max(abs(W - R))) / max(max(abs(R)));
 
+out.u       = u;
+out.v       = v;
 out.uv      = norm(u) * norm(v);
 out.normR   = norm(R);
 out.ratio   = out.uv / out.normR;
